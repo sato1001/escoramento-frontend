@@ -1,5 +1,5 @@
-import { AdminRequestsList } from '@/features/requests/admin-requests-list';
+import { AdminDashboard } from '@/features/requests/admin-dashboard';
 
 export default function AdminPage() {
-  return <AdminRequestsList />;
+  return <AdminDashboard />;
 }

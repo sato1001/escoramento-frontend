@@ -2,9 +2,8 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { useAdminAuth } from '@/components/layout/admin-shell';
 import { STATUS_LABELS, StatusBadge } from '@/components/ui/status-badge';
-import { AdminLoginForm } from '@/features/auth/admin-login-form';
-import { clearAdminToken, getAdminToken } from '@/features/auth/auth-storage';
 import { ApiClientError, apiFetch } from '@/lib/api/client';
 import type {
   AdminRequest,
@@ -15,8 +14,7 @@ import type {
 } from '@/lib/api/types';
 
 export function AdminRequestDetail({ requestId }: { requestId: string }) {
-  const [token, setToken] = useState<string | null>(null);
-  const [hydrated, setHydrated] = useState(false);
+  const { token, handleUnauthorized } = useAdminAuth();
   const [request, setRequest] = useState<AdminRequest | null>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,57 +31,36 @@ export function AdminRequestDetail({ requestId }: { requestId: string }) {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [uploadingDocs, setUploadingDocs] = useState(false);
 
-  useEffect(() => {
-    setToken(getAdminToken());
-    setHydrated(true);
-  }, []);
-
-  const loadDetail = useCallback(
-    async (activeToken: string) => {
-      setLoading(true);
-      try {
-        const data = await apiFetch<AdminRequestDetailResponse>(
-          `/api/admin/requests/${requestId}`,
-          { token: activeToken },
-        );
-        setRequest(data.request);
-        setDocuments(data.documents);
-        setCustomerName(data.request.customerName);
-        setCustomerEmail(data.request.customerEmail);
-        setCustomerPhone(data.request.customerPhone);
-        setDescription(data.request.description);
-      } catch (err) {
-        if (err instanceof ApiClientError && err.status === 401) {
-          clearAdminToken();
-          setToken(null);
-          return;
-        }
-        setFeedback({
-          type: 'error',
-          message: err instanceof ApiClientError ? err.message : 'Erro ao carregar solicitação.',
-        });
-      } finally {
-        setLoading(false);
+  const loadDetail = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiFetch<AdminRequestDetailResponse>(
+        `/api/admin/requests/${requestId}`,
+        { token },
+      );
+      setRequest(data.request);
+      setDocuments(data.documents);
+      setCustomerName(data.request.customerName);
+      setCustomerEmail(data.request.customerEmail);
+      setCustomerPhone(data.request.customerPhone);
+      setDescription(data.request.description);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        handleUnauthorized();
+        return;
       }
-    },
-    [requestId],
-  );
-
-  useEffect(() => {
-    if (token) {
-      void loadDetail(token);
-    } else if (hydrated) {
+      setFeedback({
+        type: 'error',
+        message: err instanceof ApiClientError ? err.message : 'Erro ao carregar solicitação.',
+      });
+    } finally {
       setLoading(false);
     }
-  }, [token, hydrated, loadDetail]);
+  }, [requestId, token, handleUnauthorized]);
 
-  if (!hydrated) {
-    return <p className="text-sm text-slate-500">Carregando...</p>;
-  }
-
-  if (!token) {
-    return <AdminLoginForm onSuccess={() => setToken(getAdminToken())} />;
-  }
+  useEffect(() => {
+    void loadDetail();
+  }, [loadDetail]);
 
   if (loading) {
     return <p className="text-sm text-slate-500">Carregando detalhes...</p>;
@@ -97,7 +74,7 @@ export function AdminRequestDetail({ requestId }: { requestId: string }) {
             {feedback.message}
           </div>
         )}
-        <Link href="/admin" className="text-sm font-medium text-blue-600 hover:underline">
+        <Link href="/admin/requests" className="text-sm font-medium text-blue-600 hover:underline">
           ← Voltar para listagem
         </Link>
       </div>
@@ -229,7 +206,7 @@ export function AdminRequestDetail({ requestId }: { requestId: string }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Link href="/admin" className="text-sm font-medium text-blue-600 hover:underline">
+          <Link href="/admin/requests" className="text-sm font-medium text-blue-600 hover:underline">
             ← Voltar para listagem
           </Link>
           <h1 className="mt-1 font-mono text-2xl font-bold text-slate-900">

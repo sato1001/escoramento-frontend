@@ -61,6 +61,13 @@ export interface LoginResponse {
   };
 }
 
+export interface AdminMeResponse {
+  admin: {
+    email: string;
+    role: 'ADMIN';
+  };
+}
+
 export interface SignedUrlResponse {
   url: string;
   expiresInSeconds: number;

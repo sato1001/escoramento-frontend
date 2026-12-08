@@ -1,12 +1,19 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { useAdminAuth } from '@/components/layout/admin-shell';
 import { STATUS_LABELS, StatusBadge } from '@/components/ui/status-badge';
-import { AdminLoginForm } from '@/features/auth/admin-login-form';
-import { clearAdminToken, getAdminToken } from '@/features/auth/auth-storage';
 import { ApiClientError, apiFetch } from '@/lib/api/client';
 import type { PaginatedRequestsResponse, RequestStatus } from '@/lib/api/types';
+
+const VALID_STATUSES: readonly RequestStatus[] = [
+  'PENDING',
+  'UNDER_REVIEW',
+  'APPROVED',
+  'CANCELLED',
+];
 
 const STATUS_FILTERS: Array<{ value: '' | RequestStatus; label: string }> = [
   { value: '', label: 'Todos os status' },
@@ -17,92 +24,69 @@ const STATUS_FILTERS: Array<{ value: '' | RequestStatus; label: string }> = [
 ];
 
 export function AdminRequestsList() {
-  const [token, setToken] = useState<string | null>(null);
-  const [hydrated, setHydrated] = useState(false);
+  const { token, handleUnauthorized } = useAdminAuth();
+  const searchParams = useSearchParams();
+  const initialStatusParam = searchParams.get('status') ?? '';
+  const initialStatus: '' | RequestStatus = VALID_STATUSES.includes(
+    initialStatusParam as RequestStatus,
+  )
+    ? (initialStatusParam as RequestStatus)
+    : '';
+
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<'' | RequestStatus>('');
+  const [statusFilter, setStatusFilter] = useState<'' | RequestStatus>(initialStatus);
   const [data, setData] = useState<PaginatedRequestsResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setToken(getAdminToken());
-    setHydrated(true);
-  }, []);
+    setStatusFilter(initialStatus);
+    setPage(1);
+  }, [initialStatus]);
 
-  const fetchRequests = useCallback(async (activeToken: string, targetPage: number, status: '' | RequestStatus) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({
-        page: String(targetPage),
-        limit: '10',
-      });
-      if (status) {
-        params.set('status', status);
+  const fetchRequests = useCallback(
+    async (targetPage: number, status: '' | RequestStatus) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({
+          page: String(targetPage),
+          limit: '10',
+        });
+        if (status) {
+          params.set('status', status);
+        }
+        const res = await apiFetch<PaginatedRequestsResponse>(
+          `/api/admin/requests?${params.toString()}`,
+          { token },
+        );
+        setData(res);
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        setError(
+          err instanceof ApiClientError ? err.message : 'Erro ao carregar solicitações.',
+        );
+      } finally {
+        setLoading(false);
       }
-      const res = await apiFetch<PaginatedRequestsResponse>(
-        `/api/admin/requests?${params.toString()}`,
-        { token: activeToken },
-      );
-      setData(res);
-    } catch (err) {
-      if (err instanceof ApiClientError && err.status === 401) {
-        clearAdminToken();
-        setToken(null);
-        return;
-      }
-      setError(err instanceof ApiClientError ? err.message : 'Erro ao carregar solicitações.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [token, handleUnauthorized],
+  );
 
   useEffect(() => {
-    if (token) {
-      void fetchRequests(token, page, statusFilter);
-    }
-  }, [token, page, statusFilter, fetchRequests]);
-
-  if (!hydrated) {
-    return <p className="text-sm text-slate-500">Carregando...</p>;
-  }
-
-  if (!token) {
-    return (
-      <AdminLoginForm
-        onSuccess={() => {
-          setToken(getAdminToken());
-        }}
-      />
-    );
-  }
-
-  function handleLogout() {
-    clearAdminToken();
-    setToken(null);
-    setData(null);
-  }
+    void fetchRequests(page, statusFilter);
+  }, [page, statusFilter, fetchRequests]);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Painel Administrativo
-          </h1>
-          <p className="text-sm text-slate-600">
-            Gerencie solicitações, documentos e transições de status.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Sair
-        </button>
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Solicitações</h1>
+        <p className="text-sm text-slate-600">
+          Listagem completa com filtro por status e paginação no servidor.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -200,7 +184,7 @@ export function AdminRequestsList() {
               type="button"
               disabled={page <= 1 || loading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               Anterior
             </button>
@@ -208,7 +192,7 @@ export function AdminRequestsList() {
               type="button"
               disabled={page >= data.meta.totalPages || loading}
               onClick={() => setPage((p) => p + 1)}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               Próxima
             </button>
