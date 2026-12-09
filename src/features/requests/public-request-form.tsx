@@ -3,10 +3,13 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { StatusBadge } from '@/components/ui/status-badge';
+import {
+  MAX_FILES_PER_REQUEST,
+  type RejectedFileInfo,
+  validateSelectedFiles,
+} from '@/features/documents/file-validation';
 import { ApiClientError, apiFetch } from '@/lib/api/client';
 import type { CreateRequestResponse } from '@/lib/api/types';
-
-const MAX_FILES = 5;
 
 export function PublicRequestForm() {
   const [customerName, setCustomerName] = useState('');
@@ -14,6 +17,7 @@ export function PublicRequestForm() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  const [rejectedFiles, setRejectedFiles] = useState<RejectedFileInfo[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorDetails, setErrorDetails] = useState<string[]>([]);
@@ -21,15 +25,19 @@ export function PublicRequestForm() {
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(event.target.files ?? []);
+    event.target.value = '';
     if (selected.length === 0) return;
 
-    const combined = [...files, ...selected].slice(0, MAX_FILES);
-    setFiles(combined);
-    event.target.value = '';
+    const { accepted, rejected } = validateSelectedFiles(files, selected);
+    if (accepted.length > 0) {
+      setFiles((prev) => [...prev, ...accepted]);
+    }
+    setRejectedFiles(rejected);
   }
 
   function removeFile(index: number) {
     setFiles((prev) => prev.filter((_, i) => i !== index));
+    setRejectedFiles([]);
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -216,9 +224,22 @@ export function PublicRequestForm() {
           multiple
           accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
           onChange={handleFileChange}
-          disabled={files.length >= MAX_FILES}
+          disabled={files.length >= MAX_FILES_PER_REQUEST}
           className="block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-slate-100 file:px-4 file:py-2 file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-200"
         />
+
+        {rejectedFiles.length > 0 && (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <p className="font-medium">Alguns arquivos foram rejeitados:</p>
+            <ul className="mt-1 list-inside list-disc space-y-0.5">
+              {rejectedFiles.map((item, idx) => (
+                <li key={`${item.name}-${idx}`}>
+                  <strong>{item.name}</strong>: {item.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {files.length > 0 && (
           <ul className="mt-3 space-y-2">
