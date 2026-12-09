@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useAdminAuth } from '@/components/layout/admin-shell';
 import { STATUS_LABELS, StatusBadge } from '@/components/ui/status-badge';
+import { validateSelectedFiles } from '@/features/documents/file-validation';
 import { ApiClientError, apiFetch } from '@/lib/api/client';
 import type {
   AdminRequest,
@@ -175,11 +176,22 @@ export function AdminRequestDetail({ requestId }: { requestId: string }) {
     event.target.value = '';
     if (selected.length === 0) return;
 
+    const { accepted, rejected } = validateSelectedFiles([], selected, documents.length);
+    if (rejected.length > 0) {
+      setFeedback({
+        type: 'error',
+        message: rejected.map((r) => `${r.name} (${r.reason})`).join('; '),
+      });
+      if (accepted.length === 0) return;
+    }
+
     setUploadingDocs(true);
-    setFeedback(null);
+    if (rejected.length === 0) {
+      setFeedback(null);
+    }
     try {
       const formData = new FormData();
-      for (const file of selected) {
+      for (const file of accepted) {
         formData.append('documents', file);
       }
       const res = await apiFetch<{ documents: DocumentItem[] }>(
